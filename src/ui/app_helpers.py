@@ -86,6 +86,8 @@ DEMO_DATASETS = [
     "Phoneme (Acoustic Speech Signals)",
     "Iris (Botanical Classification)",
     "Wine (Chemical Composition)",
+    "Parkinsons (Biomedical Voice - OpenML 1488)",
+    "SPECTF Heart (Cardiac Imaging - OpenML 337)",
 ]
 
 # Aliases for backward-compatibility with test suites and short names
@@ -94,6 +96,8 @@ DEMO_DATASET_ALIASES: Dict[str, str] = {
     "Breast Cancer": "WDBC (Breast Cancer Diagnostic)",
     "Iris": "Iris (Botanical Classification)",
     "Wine": "Wine (Chemical Composition)",
+    "Parkinsons": "Parkinsons (Biomedical Voice - OpenML 1488)",
+    "SPECTF Heart": "SPECTF Heart (Cardiac Imaging - OpenML 337)",
     "ILPD": "ILPD (Indian Liver Patient - AP, India)",
     "Diabetes": "Diabetes (Pima Indians Clinical)",
     "Steel Plates Fault": "Steel Plates Fault (Industrial Quality)",
@@ -163,6 +167,18 @@ DATASET_METADATA: Dict[str, Dict[str, Any]] = {
         "openml_name": None,
         "display_name": "Wine Recognition Dataset (178 samples, 13 features)",
         "sklearn_loader": load_wine,
+    },
+    "Parkinsons (Biomedical Voice - OpenML 1488)": {
+        "cache_file": "parkinsons.csv",
+        "openml_name": "parkinsons",
+        "display_name": "Parkinsons Biomedical Voice Dataset (195 samples, 22 features)",
+        "sklearn_loader": None,
+    },
+    "SPECTF Heart (Cardiac Imaging - OpenML 337)": {
+        "cache_file": "spectf.csv",
+        "openml_name": "spectf",
+        "display_name": "SPECTF Heart Cardiac Imaging Dataset (349 samples, 44 features)",
+        "sklearn_loader": None,
     },
 }
 

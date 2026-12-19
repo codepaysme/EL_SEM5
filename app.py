@@ -14,10 +14,18 @@ import streamlit as st
 
 from src.confidence.acquisition import (
     HPO_SEARCH_SPACE,
-    build_candidate_matrix,
+    build_candidate_matrix_for_model,
     compute_acquisition_score,
     generate_candidate_configs,
     score_candidates,
+)
+from src.confidence.multi_model import (
+    SUPPORTED_ALGORITHMS,
+    explain_recommendation_reasoning,
+    format_code_snippet,
+    map_xgb_df_to_histgb,
+    recommend_best_algorithm,
+    recommend_classical_configs,
 )
 from src.features.meta_features import X_ONLY_META_FEATURE_NAMES
 from src.ui.app_helpers import (
@@ -40,62 +48,86 @@ from src.ui.app_helpers import (
 # -----------------------------------------------------------------------------
 st.set_page_config(
     page_title="MetaHPO-C | Research Product",
-    page_icon="🧬",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# Restrained Academic Custom CSS
+# Modern Crisp CSS Palette (Cobalt Blue / Deep Teal / Slate)
 st.markdown(
     """
     <style>
+    .stApp {
+        background-color: #F8FAFC;
+    }
+    section[data-testid="stSidebar"] {
+        background-color: #F1F5F9;
+        border-right: 1px solid #E2E8F0;
+    }
     .main-title {
         font-size: 2.1rem;
         font-weight: 800;
-        color: #1E293B;
+        background: linear-gradient(90deg, #0F172A 0%, #1E40AF 60%, #0F766E 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        letter-spacing: -0.02em;
         margin-bottom: 0.1rem;
     }
     .sub-title {
-        font-size: 1.05rem;
+        font-size: 0.98rem;
         font-weight: 500;
         color: #475569;
-        margin-bottom: 0.8rem;
+        margin-bottom: 0.65rem;
     }
     .pipeline-badge {
         display: inline-block;
-        background-color: #F1F5F9;
-        color: #334155;
-        padding: 0.35rem 0.8rem;
-        border-radius: 6px;
-        font-size: 0.88rem;
+        background: linear-gradient(90deg, #EFF6FF 0%, #F0FDFA 100%);
+        color: #0F766E;
+        padding: 0.38rem 0.9rem;
+        border-radius: 999px;
+        font-size: 0.84rem;
         font-weight: 600;
-        margin-bottom: 0.8rem;
-        border: 1px solid #E2E8F0;
+        margin-bottom: 0.5rem;
+        border: 1px solid #99F6E4;
     }
-    .rec-top-card {
-        background-color: #FFFFFF;
+    .advisor-card {
+        background: linear-gradient(135deg, #FFFFFF 0%, #F0FDFA 100%);
         border: 1px solid #CBD5E1;
-        border-radius: 8px;
-        padding: 1.1rem;
-        margin-bottom: 0.8rem;
-        box-shadow: 0 1px 3px rgba(0,0,0,0.04);
-        text-align: center;
+        border-left: 4px solid #0D9488;
+        border-radius: 10px;
+        padding: 0.95rem 1.15rem;
+        margin-bottom: 0.9rem;
+        color: #0F172A;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
     }
     .param-badge {
         display: inline-block;
-        background-color: #F8FAFC;
-        color: #334155;
-        padding: 0.22rem 0.48rem;
-        border-radius: 4px;
+        background-color: #EFF6FF;
+        color: #1E40AF;
+        padding: 0.24rem 0.55rem;
+        border-radius: 6px;
         font-family: monospace;
-        font-size: 0.82rem;
-        margin: 0.18rem;
-        border: 1px solid #E2E8F0;
+        font-size: 0.81rem;
+        margin: 0.16rem;
+        border: 1px solid #BFDBFE;
     }
-    .setup-line {
-        color: #64748B;
-        font-size: 0.88rem;
-        margin-bottom: 0.6rem;
+    [data-testid="stMetric"] {
+        background-color: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 10px;
+        padding: 0.75rem 0.95rem;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    div[data-testid="stExpander"] {
+        background-color: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 10px;
+    }
+    button[data-baseweb="tab"] {
+        font-weight: 600;
+        color: #475569;
+    }
+    button[data-baseweb="tab"][aria-selected="true"] {
+        color: #2563EB;
     }
     </style>
     """,
@@ -108,7 +140,11 @@ st.markdown(
 # -----------------------------------------------------------------------------
 @st.cache_resource(show_spinner=False)
 def get_cached_meta_model() -> Any:
-    """Cache the loaded ExtraTrees meta-model artifact."""
+    """Cache the loaded optimal k=10 ExtraTrees meta-model artifact (fallback to k=22)."""
+    import joblib
+    k10_path = Path("results/experiments/meta_learning/meta_model_k10.joblib")
+    if k10_path.exists():
+        return joblib.load(k10_path)
     return load_meta_model()
 
 
@@ -124,7 +160,7 @@ def get_cached_benchmark_results() -> pd.DataFrame:
 # -----------------------------------------------------------------------------
 # Minimal Sidebar (Dataset Selector & App Identifier)
 # -----------------------------------------------------------------------------
-st.sidebar.title("🧬 MetaHPO-C")
+st.sidebar.title("MetaHPO-C")
 st.sidebar.caption("Confidence-Aware Meta-Learned HPO")
 st.sidebar.divider()
 
@@ -151,18 +187,25 @@ if sidebar_input_choice == "Upload Custom CSV":
         help="Column to exclude from feature extraction.",
     ).strip()
 
+st.sidebar.markdown("**Target ML Algorithm**")
+sidebar_algo_choice = st.sidebar.selectbox(
+    "Choose ML algorithm:",
+    ["Auto (AI Recommended)"] + SUPPORTED_ALGORITHMS,
+    index=0,
+    label_visibility="collapsed",
+    help="Auto picks the best algorithm from the dataset's 22-D fingerprint, or override manually.",
+)
+
 st.sidebar.divider()
-st.sidebar.markdown("**Mode:** Demonstration")
-st.sidebar.caption("MetaHPO-C v1.0 • Academic ML Research")
+st.sidebar.caption("MetaHPO-C • k=10 Optimal Surrogate")
 
 
 # -----------------------------------------------------------------------------
 # Top-Level Navigation Tabs
 # -----------------------------------------------------------------------------
-tab_explore, tab_results, tab_about = st.tabs([
-    "🚀 Explore",
-    "📊 Results",
-    "ℹ️ About",
+tab_explore, tab_results = st.tabs([
+    "Explore",
+    "Results",
 ])
 
 
@@ -173,28 +216,13 @@ with tab_explore:
     # 1. Compact Hero
     st.markdown('<div class="main-title">MetaHPO-C</div>', unsafe_allow_html=True)
     st.markdown(
-        '<div class="sub-title">Confidence-Aware Meta-Learned Hyperparameter Optimization</div>',
+        '<div class="sub-title">Zero-Leakage Confidence-Aware Meta-Warm-Starting</div>',
         unsafe_allow_html=True,
     )
     st.markdown(
-        '<div class="pipeline-badge">Dataset Fingerprint &nbsp;→&nbsp; Meta-Learning &nbsp;→&nbsp; Recommendations</div>',
+        '<div class="pipeline-badge">10 Optimal X-Only Features &nbsp;→&nbsp; 300-Tree Surrogate (μ̂ + 0.1·u) &nbsp;→&nbsp; Top-5 Configs</div>',
         unsafe_allow_html=True,
     )
-    st.caption("Use prior experience from historical datasets to identify promising hyperparameters for a new dataset.")
-    st.caption("Research demonstration • Recommendations are surrogate-based estimates and not guaranteed.")
-
-    # Compact Research Setup Line
-    st.markdown(
-        '<div class="setup-line"><b>Research Setup:</b> 7 historical datasets · 140 trials · 22 X-only features · 300-tree surrogate</div>',
-        unsafe_allow_html=True,
-    )
-    with st.expander("View research configuration ▾", expanded=False):
-        c_conf1, c_conf2, c_conf3, c_conf4, c_conf5 = st.columns(5)
-        c_conf1.metric("Historical Data", "7 Datasets", "140 HPO Trials")
-        c_conf2.metric("Meta-Features", "22 Descriptors", "X-Only (y=None)")
-        c_conf3.metric("Meta-Model", "ExtraTrees", "300 Trees")
-        c_conf4.metric("Candidate Pool", "200 Configs", "Top-5 Selected")
-        c_conf5.metric("Acquisition Rule", "μ̂ + 0.1 · u", "Macro-F1 Target")
 
     st.divider()
 
@@ -275,7 +303,7 @@ with tab_explore:
         col_p1, col_p2 = st.columns([3, 1])
         with col_p1:
             enable_pruning = st.checkbox(
-                "🎯 Enable Fingerprint-Guided Search-Space Pruning",
+                "Enable Fingerprint-Guided Search-Space Pruning",
                 value=True,
                 help="Dynamically contracts the hyperparameter search space bounds based on the dataset's 22 X-only fingerprint prior to candidate sampling.",
             )
@@ -299,55 +327,94 @@ with tab_explore:
                     for r in triggered_rules:
                         st.markdown(f"- **{r['name']}:** {r['action']}  \n  *Trigger:* `{r['trigger']}` — *Rationale:* {r['rationale']}")
             else:
-                st.success("✅ **Balanced Geometry:** No severe risks detected. Full baseline search space retained.")
+                st.success("Balanced Geometry: No severe risks detected. Full baseline search space retained.")
 
         st.divider()
 
-        # 3. Primary Visual Action: Recommendation Generation
-        st.subheader("Generate Recommendations")
-        st.caption("Evaluates 200 candidate hyperparameter configurations through the trained response-surface surrogate.")
+        # 3. AI Algorithm Advisor & Recommendation Generation
+        st.subheader("AI Algorithm Advisor & Tuning")
+        best_algo, advisor_reason, algo_notes = recommend_best_algorithm(m_array)
+        selected_algo = best_algo if sidebar_algo_choice == "Auto (AI Recommended)" else sidebar_algo_choice
 
-        if st.button("⚡ Generate MetaHPO-C Recommendations", type="primary"):
+        st.markdown(
+            f'<div class="advisor-card">'
+            f'<b>AI Recommended Algorithm:</b> <code>{best_algo}</code> &nbsp;|&nbsp; '
+            f'<b>Active Selection:</b> <code>{selected_algo}</code><br>'
+            f'<span style="font-size:0.9rem;color:#334155;"><b>Why:</b> {advisor_reason}</span>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+        with st.expander("Compare all 5 ML algorithms", expanded=False):
+            for a_name, a_note in algo_notes:
+                prefix = "[Recommended] " if a_name == best_algo else ""
+                st.markdown(f"- {prefix}**{a_name}:** {a_note}")
+
+        if st.button("Generate Recommendations", type="primary"):
             try:
                 active_space = pruned_space if enable_pruning else None
-                with st.spinner("Scoring 200 candidate configurations with ExtraTrees meta-model..."):
-                    meta_model = get_cached_meta_model()
-                    df_rec = generate_metahpo_recommendations(
-                        meta_model=meta_model,
-                        dataset_meta_features=m_array,
-                        n_candidates=200,
-                        n_select=5,
-                        beta=0.1,
-                        search_space=active_space,
-                        seed=42,
-                    )
-                    st.session_state["recommendations"] = df_rec
+                with st.spinner(f"Generating Top-5 configurations for {selected_algo}..."):
+                    st.session_state["selected_algo"] = selected_algo
                     st.session_state["m_array"] = m_array
                     st.session_state["active_search_space"] = active_space
                     st.session_state["pruning_active"] = enable_pruning
                     st.session_state["pruning_reduction"] = volume_reduction if enable_pruning else 0.0
+
+                    if selected_algo in ("XGBoost (XGBClassifier)", "HistGradientBoosting (LightGBM-style)"):
+                        meta_model = get_cached_meta_model()
+                        df_xgb = generate_metahpo_recommendations(
+                            meta_model=meta_model,
+                            dataset_meta_features=m_array,
+                            n_candidates=200,
+                            n_select=5,
+                            beta=0.1,
+                            search_space=active_space,
+                            seed=42,
+                        )
+                        st.session_state["recommendations"] = df_xgb
+                        if selected_algo == "HistGradientBoosting (LightGBM-style)":
+                            st.session_state["multi_algo_df"] = map_xgb_df_to_histgb(df_xgb)
+                            st.session_state["multi_algo_rationale"] = "Zero-shot parameter mapping from MetaHPO-C Top-5 XGBoost configs."
+                        else:
+                            st.session_state.pop("multi_algo_df", None)
+                    else:
+                        df_cls, rationale = recommend_classical_configs(selected_algo, m_array, n_select=5, seed=42)
+                        st.session_state["multi_algo_df"] = df_cls
+                        st.session_state["multi_algo_rationale"] = rationale
+                        st.session_state.pop("recommendations", None)
 
             except FileNotFoundError as fnf_err:
                 st.error(f"Meta-model artifact missing: {fnf_err}")
             except Exception as err:
                 st.error(f"Recommendation computation failed: {err}")
 
-        # 4. Recommendation Display (Visual Centerpiece with Progressive Disclosure)
-        if "recommendations" in st.session_state:
+        # 4A. Display for Non-XGBoost Algorithms (HistGBDT / Classical ML)
+        if "multi_algo_df" in st.session_state:
+            algo_name = st.session_state.get("selected_algo", selected_algo)
+            df_multi = st.session_state["multi_algo_df"]
+            st.subheader(f"Top-5 Configurations: {algo_name}")
+            reasons = explain_recommendation_reasoning(algo_name, df_multi.iloc[0].to_dict(), st.session_state["m_array"])
+            st.markdown(
+                '<div class="advisor-card">' + "<br>".join(reasons) + "</div>",
+                unsafe_allow_html=True,
+            )
+            st.dataframe(df_multi, width="stretch", hide_index=True)
+            with st.expander("Ready-to-run Python snippet (Rank #1) ▾", expanded=False):
+                st.code(format_code_snippet(algo_name, df_multi.iloc[0].to_dict()), language="python")
+
+        # 4B. Recommendation Display for XGBoost (Visual Centerpiece with Progressive Disclosure)
+        elif "recommendations" in st.session_state:
             df_rec = st.session_state["recommendations"]
 
-            st.subheader("Recommended Configurations")
-            if st.session_state.get("pruning_active", False) and st.session_state.get("pruning_reduction", 0.0) > 0:
-                st.caption(
-                    f"Top candidate configurations selected using predicted performance and uncertainty-aware acquisition "
-                    f"(sampled from **fingerprint-pruned space**, -{st.session_state['pruning_reduction']:.1f}% volume)."
-                )
-            else:
-                st.caption("Top candidate configurations selected using predicted performance and an uncertainty-aware acquisition score.")
+            st.subheader("Top-5 XGBoost Configurations")
+            xgb_reasons = explain_recommendation_reasoning("XGBoost (XGBClassifier)", df_rec.iloc[0].to_dict(), st.session_state["m_array"])
+            st.markdown(
+                '<div class="advisor-card">' + "<br>".join(xgb_reasons) + "</div>",
+                unsafe_allow_html=True,
+            )
 
             # Top 3 Cards
             card_col1, card_col2, card_col3 = st.columns(3)
-            medals = ["🏆 #1 Top Candidate", "🥈 #2 Candidate", "🥉 #3 Candidate"]
+            medals = ["#1 Top Candidate", "#2 Candidate", "#3 Candidate"]
             cols = [card_col1, card_col2, card_col3]
 
             for i in range(min(3, len(df_rec))):
@@ -419,7 +486,7 @@ with tab_explore:
                         seed=42,
                     )
 
-                    X_all = build_candidate_matrix(st.session_state["m_array"], all_candidates)
+                    X_all = build_candidate_matrix_for_model(meta_model, st.session_state["m_array"], all_candidates)
                     df_scored = score_candidates(meta_model, X_all, all_candidates)
                     df_scored["predicted_cv_macro_f1"] = df_scored["predicted_score"]
                     df_scored["acquisition_score"] = compute_acquisition_score(
@@ -440,17 +507,20 @@ with tab_explore:
                     ax.scatter(
                         df_rec["predicted_cv_macro_f1"],
                         df_rec["prediction_uncertainty"],
-                        c="#d62728",
-                        s=80,
+                        c="#0D9488",
+                        s=85,
                         label="Top-5 Selected",
-                        edgecolors="black",
+                        edgecolors="#0F172A",
+                        linewidths=0.9,
                         zorder=5,
                     )
                     ax.set_xlabel(r"Predicted CV Macro-F1 ($\hat{\mu}$)")
                     ax.set_ylabel(r"Ensemble Uncertainty Proxy ($u$)")
                     ax.set_title("Candidate Exploration vs. Exploitation Landscape")
                     ax.legend(frameon=True, loc="upper left", fontsize=8.5)
-                    ax.grid(True, linestyle="--", alpha=0.5)
+                    ax.spines["top"].set_visible(False)
+                    ax.spines["right"].set_visible(False)
+                    ax.grid(True, linestyle="--", alpha=0.35, color="#CBD5E1")
                     plt.tight_layout()
                     st.pyplot(fig)
                     plt.close()
@@ -459,7 +529,7 @@ with tab_explore:
                     fig, ax = plt.subplots(figsize=(6, 4.2), dpi=150)
                     ranks = [f"Rank {r}" for r in df_rec["Rank"]]
                     y_pos = np.arange(len(ranks))
-                    ax.barh(y_pos, df_rec["acquisition_score"], color="#d62728", edgecolor="black", height=0.6)
+                    ax.barh(y_pos, df_rec["acquisition_score"], color="#2563EB", edgecolor="#1E40AF", height=0.58)
                     ax.set_yticks(y_pos)
                     ax.set_yticklabels(ranks)
                     ax.invert_yaxis()
@@ -467,7 +537,9 @@ with tab_explore:
                     ax.set_title("Top-5 Acquisition Scores")
                     for i, v in enumerate(df_rec["acquisition_score"]):
                         ax.text(v * 0.90, i, f"{v:.4f}", color="white", fontweight="bold", va="center", ha="right")
-                    ax.grid(axis="x", linestyle="--", alpha=0.5)
+                    ax.spines["top"].set_visible(False)
+                    ax.spines["right"].set_visible(False)
+                    ax.grid(axis="x", linestyle="--", alpha=0.35, color="#CBD5E1")
                     plt.tight_layout()
                     st.pyplot(fig)
                     plt.close()
@@ -488,157 +560,192 @@ with tab_explore:
 # =============================================================================
 with tab_results:
     st.header("Validated Research Results")
-    st.caption("Authoritative held-out test results from the completed 4-dataset unseen benchmark (Phases 10 & 11).")
+    st.caption("Large-scale 22-dataset × 5-seed Q1 benchmark (660 XGBoost studies + 150 HistGBDT cross-model studies) alongside Phase 10–11 reference results.")
 
-    df_benchmark = get_cached_benchmark_results()
+    q1_all_path = Path("results/q1_benchmark/q1_summary_all_runs.csv")
+    q1_ds_path = Path("results/q1_benchmark/q1_per_dataset_mean_std.csv")
+    q1_hgb_path = Path("results/q1_benchmark/q1_cross_model_hgb.csv")
 
-    if not df_benchmark.empty:
-        # Primary Visualization: Held-out Test Macro-F1
-        fig, ax = plt.subplots(figsize=(8.5, 4.2), dpi=150)
-        datasets = ["diabetes", "ilpd", "madelon", "steel-plates-fault"]
-        methods = ["random_search", "optuna_tpe", "metahpo_c"]
-        method_labels = {
-            "random_search": "Random Search",
-            "optuna_tpe": "Optuna TPE",
-            "metahpo_c": "MetaHPO-C",
-        }
-        colors = {"random_search": "#7f7f7f", "optuna_tpe": "#1f77b4", "metahpo_c": "#d62728"}
+    q1_subtab, q1_k_tab, q1_ablation_tab, q1_hgb_tab, p10_subtab = st.tabs([
+        "Q1 Scale (22 Datasets x 5 Seeds)",
+        "Meta-Feature Ablation (k=1..22)",
+        "Pruning & Per-Dataset Table",
+        "Cross-Model (HistGBDT)",
+        "Phase 10-11 (4 Datasets)",
+    ])
 
-        x = np.arange(len(datasets))
-        width = 0.25
+    with q1_subtab:
+        if q1_all_path.exists():
+            df_q1 = pd.read_csv(q1_all_path)
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Unseen Datasets", f"{df_q1['dataset_name'].nunique()}")
+            m2.metric("Seeds / Dataset", f"{df_q1['seed'].nunique()}")
+            m3.metric("Total HPO Studies", f"{len(df_q1):,}")
+            m4.metric("Nemenyi CD (α=0.05)", "1.6075", help="Trial 5 MetaHPO-C (unpruned) beats TPE & Random Search by 1.636 rank units (> CD).")
 
-        for i, method in enumerate(methods):
-            scores = []
-            for ds in datasets:
-                row = df_benchmark[(df_benchmark["dataset_name"] == ds) & (df_benchmark["method"] == method)]
-                if not row.empty:
-                    scores.append(float(row["test_macro_f1"].iloc[0]))
-                else:
-                    scores.append(0.0)
+            st.markdown("#### Mean CV Macro-F1 & Average Rank across 22 Unseen OpenML Datasets")
+            method_order = [
+                "metahpo_c_noprune",
+                "metahpo_beta0",
+                "nn_meta_warmstart",
+                "metahpo_c_pruned",
+                "optuna_tpe",
+                "random_search",
+            ]
+            pretty_names = {
+                "metahpo_c_noprune": "MetaHPO-C (β=0.1, Unpruned)",
+                "metahpo_beta0": "MetaHPO (β=0.0, Unpruned)",
+                "nn_meta_warmstart": "NN-Meta Warm-Start",
+                "metahpo_c_pruned": "MetaHPO-C + Pruning",
+                "optuna_tpe": "Optuna TPE (Cold-Start)",
+                "random_search": "Random Search",
+            }
+            ds_means_t5 = df_q1.groupby(["dataset_name", "method"])["bsf_t5"].mean().unstack("method")[method_order]
+            ds_means_t10 = df_q1.groupby(["dataset_name", "method"])["bsf_t10"].mean().unstack("method")[method_order]
+            ds_means_test = df_q1.groupby(["dataset_name", "method"])["test_macro_f1"].mean().unstack("method")[method_order]
 
-            offset = (i - 1) * width
-            ax.bar(x + offset, scores, width, label=method_labels[method], color=colors[method], edgecolor="black")
+            from scipy.stats import rankdata
+            r_t5 = ds_means_t5.apply(lambda r: rankdata(-r.values, method="average"), axis=1, result_type="expand")
+            r_t5.columns = method_order
+            r_test = ds_means_test.apply(lambda r: rankdata(-r.values, method="average"), axis=1, result_type="expand")
+            r_test.columns = method_order
 
-        ax.set_ylabel("Held-Out Test Macro-F1")
-        ax.set_title("Held-Out Test Macro-F1 across 4 Reserved Unseen Datasets")
-        ax.set_xticks(x)
-        ax.set_xticklabels([d.replace("-", " ").title() for d in datasets])
-        ax.set_ylim(0.0, 1.15)
-        ax.legend(frameon=True, loc="upper right")
-        ax.grid(axis="y", linestyle="--", alpha=0.5)
-        plt.tight_layout()
-        st.pyplot(fig)
-        plt.close()
+            summary_q1 = pd.DataFrame({
+                "Method": [pretty_names[m] for m in method_order],
+                "Trial 5 Mean F1": [ds_means_t5[m].mean() for m in method_order],
+                "Trial 5 Avg Rank": [r_t5[m].mean() for m in method_order],
+                "Trial 10 Mean F1": [ds_means_t10[m].mean() for m in method_order],
+                "Test Mean F1": [ds_means_test[m].mean() for m in method_order],
+                "Test Avg Rank": [r_test[m].mean() for m in method_order],
+            })
+            st.dataframe(summary_q1.style.format({
+                "Trial 5 Mean F1": "{:.4f}",
+                "Trial 5 Avg Rank": "{:.3f}",
+                "Trial 10 Mean F1": "{:.4f}",
+                "Test Mean F1": "{:.4f}",
+                "Test Avg Rank": "{:.3f}",
+            }), width="stretch", hide_index=True)
 
-        # Compact Benchmark Table
-        st.markdown("#### Benchmark Summary Table")
-        st.dataframe(df_benchmark[["dataset_name", "method", "best_cv_macro_f1", "test_macro_f1", "test_accuracy", "total_runtime_seconds"]], width="stretch", hide_index=True)
+            fig, ax = plt.subplots(figsize=(8.5, 3.8), dpi=150)
+            y_pos = np.arange(len(method_order))
+            ranks_t5 = [r_t5[m].mean() for m in method_order]
+            bar_colors = [
+                "#0D9488" if m == "metahpo_c_noprune"
+                else ("#6366F1" if m == "metahpo_c_pruned" else ("#2563EB" if m == "nn_meta_warmstart" else "#94A3B8"))
+                for m in method_order
+            ]
+            ax.barh(y_pos, ranks_t5, color=bar_colors, edgecolor="#334155", linewidth=0.6, height=0.58)
+            ax.set_yticks(y_pos)
+            ax.set_yticklabels([pretty_names[m] for m in method_order])
+            ax.invert_yaxis()
+            ax.set_xlabel("Average Rank at Trial 5 across 22 Datasets (Lower is Better)")
+            ax.set_title("Early-Search Average Rank (Friedman p = 0.0063, Nemenyi CD = 1.6075)")
+            for i, v in enumerate(ranks_t5):
+                ax.text(v + 0.06, i, f"{v:.3f}", va="center", fontweight="bold", color="#0F172A")
+            ax.set_xlim(0, 5.0)
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+            ax.grid(axis="x", linestyle="--", alpha=0.35, color="#CBD5E1")
+            plt.tight_layout()
+            st.pyplot(fig)
+            plt.close()
 
-        # Progressive Disclosure: Full Benchmark Details
-        with st.expander("Explore benchmark details & analysis ▾", expanded=False):
-            st.markdown("#### What the Experiments Show")
-            st.markdown(
-                """
-                - **Dataset-Dependent Outcomes:** Performance varies across the four unseen datasets.
-                - **Madelon:** MetaHPO-C achieved the highest held-out test Macro-F1 ($0.8596$), finding high-performing regions early.
-                - **Steel-Plates-Fault:** All three methods reached the identical ceiling performance ($1.0000$).
-                - **Diabetes & ILPD:** Standard Optuna/TPE discovered higher test configurations ($0.7291$ and $0.5581$).
-                - **Statistical Scope:** Evaluated across 4 unseen datasets with fixed seed ($\text{seed}=42$), indicating empirical feasibility rather than universal dominance.
-                """
+            st.success(
+                "**Key Q1 Finding:** At Trial 5 (`Friedman p = 0.0063`), **MetaHPO-C (β=0.1, Unpruned)** ranks **#1 (2.591)**, "
+                "outperforming cold-start Optuna TPE (`4.227`) and Random Search (`4.227`) by **1.636 rank units** — exceeding the Nemenyi Critical Difference (`1.6075`)."
             )
+        else:
+            st.info("Run `python -m scripts.run_q1_benchmark` to populate 22-dataset Q1 results.")
+
+    with q1_k_tab:
+        lodo_k_path = Path("results/q1_benchmark/q1_metafeature_lodo_ablation.csv")
+        sum_k_path = Path("results/q1_benchmark/q1_metafeature_ablation_summary.csv")
+        st.markdown("#### Why `k = 10` Was Selected Over `k = 22` (550 HPO Studies + 140 LODO Trials)")
+        if lodo_k_path.exists():
+            st.markdown("**1. Surrogate LODO Accuracy & Uncertainty Calibration**")
+            st.dataframe(pd.read_csv(lodo_k_path), width="stretch", hide_index=True)
+        if sum_k_path.exists():
+            st.markdown("**2. Downstream HPO across 22 Unseen OpenML Datasets × 5 Seeds**")
+            st.dataframe(pd.read_csv(sum_k_path), width="stretch", hide_index=True)
+        st.success(
+            "**Finding:** Dropping raw scale-dependent numeric moments (`k = 10`: 5 Dimensionality + 2 Missingness + 2 Correlation + 1 CV) "
+            "prevents meta-overfitting on 7 historical datasets, improves LODO uncertainty calibration from `0.1799` to **`0.7027`** ($p = 3.78\\times 10^{-22}$), "
+            "and ranks **#1 at Trial 5, Trial 10, Trial 20, and Held-Out Test Macro-F1**."
+        )
+
+    with q1_ablation_tab:
+        if q1_ds_path.exists():
+            df_ds = pd.read_csv(q1_ds_path)
+            st.markdown("#### Per-Dataset Mean ± Std. Dev. across 5 Random Seeds")
+            selected_method_filter = st.multiselect(
+                "Filter methods:",
+                sorted(df_ds["method"].unique().tolist()),
+                default=["metahpo_c_noprune", "metahpo_c_pruned", "optuna_tpe", "nn_meta_warmstart"],
+            )
+            df_show = df_ds[df_ds["method"].isin(selected_method_filter)].copy()
+            st.dataframe(df_show, width="stretch", hide_index=True)
+
             st.info(
-                "**Conclusion:** The benchmark demonstrates feasibility of meta-learned warm-starting on unseen datasets. "
-                "MetaHPO-C does not claim universal superiority over standard HPO baselines."
+                "**Ablation Insight:** While heuristic pruning reduces search volume by up to **97.0%** (e.g., on `ionosphere`, `kc2`, `qsar-biodeg`, `ilpd`), "
+                "hard-capping `max_depth <= 4` on small nonlinear datasets over-constrains TPE (`p = 0.0108` at Trial 5 vs. unpruned MetaHPO-C)."
             )
+        else:
+            st.info("Per-dataset Q1 summary CSV not found.")
 
-    else:
-        st.warning("Benchmark results artifact not found.")
+    with q1_hgb_tab:
+        if q1_hgb_path.exists():
+            df_hgb = pd.read_csv(q1_hgb_path)
+            st.markdown("#### Cross-Model Transfer: `HistGradientBoostingClassifier` (10 Datasets × 5 Seeds)")
+            hgb_summary = df_hgb.groupby("method").agg(
+                Trial_5_Mean_F1=("bsf_t5", "mean"),
+                Trial_10_Mean_F1=("bsf_t10", "mean"),
+                Test_Mean_F1=("test_macro_f1", "mean"),
+                Mean_Runtime_s=("hpo_runtime_seconds", "mean"),
+            ).reset_index()
+            st.dataframe(hgb_summary, width="stretch", hide_index=True)
+            st.caption("Zero-shot transfer of the XGBoost-trained surrogate and pruned bounds to HistGradientBoostingClassifier yielded neutral differences (Friedman p > 0.6).")
+        else:
+            st.info("Cross-model HistGBDT CSV not found.")
 
+    with p10_subtab:
+        df_benchmark = get_cached_benchmark_results()
 
-# =============================================================================
-# TAB 3: ℹ️ About (Methodology & Architecture)
-# =============================================================================
-with tab_about:
-    st.header("About MetaHPO-C")
-    st.caption("Theoretical foundation, system architecture, leakage controls, and research scope.")
+        if not df_benchmark.empty:
+            fig, ax = plt.subplots(figsize=(8.5, 4.2), dpi=150)
+            datasets = ["diabetes", "ilpd", "madelon", "steel-plates-fault"]
+            methods = ["random_search", "optuna_tpe", "metahpo_c"]
+            method_labels = {
+                "random_search": "Random Search",
+                "optuna_tpe": "Optuna TPE",
+                "metahpo_c": "MetaHPO-C",
+            }
+            colors = {"random_search": "#94A3B8", "optuna_tpe": "#2563EB", "metahpo_c": "#0D9488"}
 
-    with st.expander("What is MetaHPO-C? ▾", expanded=False):
-        st.markdown(
-            """
-            **MetaHPO-C** is a confidence-aware meta-learning framework designed to address the **cold-start problem** in Hyperparameter Optimization (HPO).
-            By mapping dataset-level structural properties to validation performance across historical HPO trajectories, MetaHPO-C recommends high-quality initial configurations for XGBoost on unseen tabular classification datasets.
-            """
-        )
+            x = np.arange(len(datasets))
+            width = 0.25
 
-    with st.expander("How the System Works ▾", expanded=False):
-        st.code(
-            """
-Historical HPO Trajectories (140 Trials across 7 Datasets)
-       ↓
-Dataset Fingerprint (22 X-Only Meta-Features, y=None)
-       ↓
-Meta-Learning Surrogate (ExtraTreesRegressor, 300 Trees)
-       ↓
-Candidate Pool Evaluation (200 Uniform/Log-Uniform Configs)
-       ↓
-Uncertainty-Aware Acquisition (α = μ̂ + 0.1 · u)
-       ↓
-Top-5 Warm-Start Recommendations for Downstream HPO
-            """,
-            language="text",
-        )
+            for i, method in enumerate(methods):
+                scores = []
+                for ds in datasets:
+                    row = df_benchmark[(df_benchmark["dataset_name"] == ds) & (df_benchmark["method"] == method)]
+                    scores.append(float(row["test_macro_f1"].iloc[0]) if not row.empty else 0.0)
+                offset = (i - 1) * width
+                ax.bar(x + offset, scores, width, label=method_labels[method], color=colors[method], edgecolor="#334155", linewidth=0.6)
 
-    with st.expander("Why Meta-Learning? (Cold-Start vs. Warm-Start) ▾", expanded=False):
-        st.markdown(
-            """
-            Traditional HPO algorithms (such as Random Search or standard Bayesian Optimization) start from scratch for every new dataset.
-            When model training is computationally demanding, early cold-start iterations waste evaluation budget on unpromising regions.
-            Meta-learning initializes the search in regions known to perform well on similar datasets.
-            """
-        )
+            ax.set_ylabel("Held-Out Test Macro-F1")
+            ax.set_title("Phase 10–11 Held-Out Test Macro-F1 across 4 Reserved Unseen Datasets")
+            ax.set_xticks(x)
+            ax.set_xticklabels([d.replace("-", " ").title() for d in datasets])
+            ax.set_ylim(0.0, 1.15)
+            ax.legend(frameon=True, loc="upper right")
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+            ax.grid(axis="y", linestyle="--", alpha=0.35, color="#CBD5E1")
+            plt.tight_layout()
+            st.pyplot(fig)
+            plt.close()
 
-    with st.expander("Understanding the Uncertainty Proxy ▾", expanded=False):
-        st.markdown(
-            r"""
-            The uncertainty quantity $u(x)$ is calculated as the standard deviation across individual tree predictions in the `ExtraTreesRegressor` ensemble:
-            $$u(x) = \text{std}(p_1(x), \dots, p_T(x))$$
-
-            **Important Caveat:** This is strictly an **empirical ensemble-dispersion uncertainty proxy**, not a calibrated Bayesian posterior probability or guarantee of accuracy.
-            """
-        )
-
-    with st.expander("Research Integrity & Leakage Controls ▾", expanded=False):
-        st.markdown(
-            """
-            - [x] **Zero Target Leakage:** Meta-features for unseen datasets are extracted with $y=\text{None}$.
-            - [x] **Unseen Dataset Isolation:** Reserved benchmark datasets (`madelon`, `diabetes`, `steel-plates-fault`, `ilpd`) were never used for meta-model training.
-            - [x] **Fold-Isolated Preprocessing:** Preprocessing transformers are fitted strictly inside CV folds.
-            - [x] **Single Test Evaluation:** Held-out test partitions are evaluated exactly once.
-            - [x] **Read-Only Inference:** Pre-trained `meta_model.joblib` artifact is loaded without real-time retraining.
-            """
-        )
-
-    with st.expander("Limitations & Research Scope ▾", expanded=False):
-        st.markdown(
-            """
-            - **Meta-Training Size:** Trained on 140 trials across 7 OpenML classification datasets.
-            - **Benchmark Scale:** Evaluated across 4 unseen datasets with a fixed seed ($\text{seed}=42$).
-            - **Search Space:** Compact 8-parameter space tailored for `XGBClassifier`.
-            - **Uncertainty Calibration:** Heuristic dispersion proxy rather than exact Bayesian inference.
-            """
-        )
-
-    with st.expander("Fingerprint-Guided Search-Space Pruning (Implemented Feature) ▾", expanded=False):
-        st.markdown(
-            """
-            **Status:** Implemented & Dynamically Active in Tab 1
-
-            MetaHPO-C incorporates a geometry-aware search space contraction engine that dynamically adapts XGBoost parameter bounds based on the dataset's 22 X-only fingerprint prior to candidate sampling:
-            
-            1. **Overfitting Defense Rule:** If sample count is small ($N < 600$) or dimensionality ratio is high ($P/N > 0.03$), contracts `max_depth` to $[2, 4]$, enforces `min_child_weight >= 2`, and raises `subsample >= 0.70`.
-            2. **Collinearity De-correlation Rule:** If pairwise feature correlation is elevated (mean $|r| > 0.40$ or max $|r| > 0.80$), caps `colsample_bytree <= 0.75` to force de-correlated tree splits.
-            3. **Noise & Dispersion Stabilization Rule:** If missingness or coefficient of variation is elevated, bounds `learning_rate <= 0.15` and raises regularization (`gamma >= 0.2`, `reg_lambda >= 1.0`).
-
-            This mathematically eliminates up to 90%+ of provably suboptimal hyperparameter search space volume prior to surrogate evaluation.
-            """
-        )
+            st.markdown("#### Phase 10–11 Benchmark Summary Table")
+            st.dataframe(df_benchmark[["dataset_name", "method", "best_cv_macro_f1", "test_macro_f1", "test_accuracy", "total_runtime_seconds"]], width="stretch", hide_index=True)
+        else:
+            st.warning("Phase 10–11 benchmark results artifact not found.")
