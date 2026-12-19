@@ -1,0 +1,200 @@
+[
+  {
+    "name": "diabetes",
+    "openml_id": 37,
+    "domain": "Clinical (Pima Indians)",
+    "n_samples": 768,
+    "n_features": 8,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\diabetes.csv"
+  },
+  {
+    "name": "ilpd",
+    "openml_id": 1480,
+    "domain": "Clinical (Indian Liver Patient)",
+    "n_samples": 583,
+    "n_features": 10,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\ilpd.csv"
+  },
+  {
+    "name": "steel-plates-fault",
+    "openml_id": 1504,
+    "domain": "Industrial",
+    "n_samples": 1941,
+    "n_features": 33,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\steel-plates-fault.csv"
+  },
+  {
+    "name": "madelon",
+    "openml_id": 1485,
+    "domain": "High-Dim Feature Selection",
+    "n_samples": 2600,
+    "n_features": 500,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\madelon.csv"
+  },
+  {
+    "name": "blood-transfusion",
+    "openml_id": 1464,
+    "domain": "Clinical",
+    "n_samples": 748,
+    "n_features": 4,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\blood-transfusion.csv"
+  },
+  {
+    "name": "haberman",
+    "openml_id": 43,
+    "domain": "Clinical",
+    "n_samples": 306,
+    "n_features": 3,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\haberman.csv"
+  },
+  {
+    "name": "heart-statlog",
+    "openml_id": 53,
+    "domain": "Clinical",
+    "n_samples": 270,
+    "n_features": 13,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\heart-statlog.csv"
+  },
+  {
+    "name": "hepatitis",
+    "openml_id": 55,
+    "domain": "Clinical",
+    "n_samples": 155,
+    "n_features": 19,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\hepatitis.csv"
+  },
+  {
+    "name": "breast-w",
+    "openml_id": 15,
+    "domain": "Clinical",
+    "n_samples": 699,
+    "n_features": 9,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\breast-w.csv"
+  },
+  {
+    "name": "ionosphere",
+    "openml_id": 59,
+    "domain": "Physics/Radar",
+    "n_samples": 351,
+    "n_features": 34,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\ionosphere.csv"
+  },
+  {
+    "name": "sonar",
+    "openml_id": 40,
+    "domain": "Signal Processing",
+    "n_samples": 208,
+    "n_features": 60,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\sonar.csv"
+  },
+  {
+    "name": "kc2",
+    "openml_id": 1063,
+    "domain": "Software Engineering",
+    "n_samples": 522,
+    "n_features": 21,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\kc2.csv"
+  },
+  {
+    "name": "pc1",
+    "openml_id": 1068,
+    "domain": "Software Engineering",
+    "n_samples": 1109,
+    "n_features": 21,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\pc1.csv"
+  },
+  {
+    "name": "qsar-biodeg",
+    "openml_id": 1494,
+    "domain": "Cheminformatics",
+    "n_samples": 1055,
+    "n_features": 41,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\qsar-biodeg.csv"
+  },
+  {
+    "name": "climate-simulation",
+    "openml_id": 1467,
+    "domain": "Climate Science",
+    "n_samples": 540,
+    "n_features": 20,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\climate-simulation.csv"
+  },
+  {
+    "name": "tic-tac-toe",
+    "openml_id": 50,
+    "domain": "Game/Categorical",
+    "n_samples": 958,
+    "n_features": 9,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\tic-tac-toe.csv"
+  },
+  {
+    "name": "kr-vs-kp",
+    "openml_id": 3,
+    "domain": "Game/Categorical",
+    "n_samples": 3196,
+    "n_features": 36,
+    "n_classes": 2,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\kr-vs-kp.csv"
+  },
+  {
+    "name": "balance-scale",
+    "openml_id": 11,
+    "domain": "Psychology",
+    "n_samples": 625,
+    "n_features": 4,
+    "n_classes": 3,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\balance-scale.csv"
+  },
+  {
+    "name": "cmc",
+    "openml_id": 23,
+    "domain": "Demographic",
+    "n_samples": 1473,
+    "n_features": 9,
+    "n_classes": 3,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\cmc.csv"
+  },
+  {
+    "name": "ecoli",
+    "openml_id": 39,
+    "domain": "Bioinformatics",
+    "n_samples": 336,
+    "n_features": 7,
+    "n_classes": 8,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\ecoli.csv"
+  },
+  {
+    "name": "glass",
+    "openml_id": 41,
+    "domain": "Forensics",
+    "n_samples": 214,
+    "n_features": 9,
+    "n_classes": 6,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\glass.csv"
+  },
+  {
+    "name": "segment",
+    "openml_id": 36,
+    "domain": "Vision",
+    "n_samples": 2310,
+    "n_features": 19,
+    "n_classes": 7,
+    "path": "C:\\Users\\vaish\\Downloads\\MetaHPO\\data\\q1_cache\\segment.csv"
+  }
+]
