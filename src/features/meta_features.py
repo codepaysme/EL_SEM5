@@ -45,6 +45,20 @@ X_ONLY_META_FEATURE_NAMES: List[str] = [
     "mean_coefficient_of_variation",
 ]
 
+# Optimal scale-invariant 10-feature subset identified via k=1..22 ablation
+COMPACT_10_META_FEATURE_NAMES: List[str] = [
+    "n_samples",
+    "n_features",
+    "feature_to_sample_ratio",
+    "log_n_samples",
+    "log_n_features",
+    "missing_value_ratio",
+    "features_with_missing_ratio",
+    "mean_absolute_correlation",
+    "max_absolute_correlation",
+    "mean_coefficient_of_variation",
+]
+
 TARGET_META_FEATURE_NAMES: List[str] = [
     "n_classes",
     "majority_class_ratio",

@@ -33,7 +33,7 @@ import numpy as np
 import pandas as pd
 
 from src.confidence.uncertainty import estimate_confidence, predict_with_uncertainty
-from src.features.meta_features import X_ONLY_META_FEATURE_NAMES
+from src.features.meta_features import COMPACT_10_META_FEATURE_NAMES, X_ONLY_META_FEATURE_NAMES
 from src.meta_learning.meta_dataset import HPO_PARAMETER_NAMES, META_INPUT_FEATURE_NAMES
 from src.utils.logging_utils import get_logger
 
@@ -318,6 +318,26 @@ def select_top_candidates(
     return df_sorted.iloc[: min(n_select, len(df_sorted))].copy()
 
 
+def build_candidate_matrix_for_model(
+    meta_model: Any,
+    dataset_meta_features: Union[np.ndarray, List[float], pd.Series],
+    candidate_configs: List[Dict[str, Union[float, int]]],
+) -> pd.DataFrame:
+    """Build 30-D (k=22) or 18-D (k=10) candidate matrix matching meta_model.n_features_in_."""
+    n_expected = getattr(meta_model, "n_features_in_", len(META_INPUT_FEATURE_NAMES))
+    if n_expected == len(COMPACT_10_META_FEATURE_NAMES) + len(HPO_PARAMETER_NAMES):
+        idx_map = {name: i for i, name in enumerate(X_ONLY_META_FEATURE_NAMES)}
+        m_full = np.asarray(dataset_meta_features, dtype=np.float64).flatten()
+        m_sub = np.array([m_full[idx_map[name]] for name in COMPACT_10_META_FEATURE_NAMES], dtype=np.float64)
+        m_rep = np.repeat(m_sub.reshape(1, -1), len(candidate_configs), axis=0)
+        cand_df = pd.DataFrame(candidate_configs)[HPO_PARAMETER_NAMES]
+        return pd.DataFrame(
+            np.hstack([m_rep, cand_df.to_numpy(dtype=np.float64)]),
+            columns=COMPACT_10_META_FEATURE_NAMES + HPO_PARAMETER_NAMES,
+        )
+    return build_candidate_matrix(dataset_meta_features, candidate_configs)
+
+
 def recommend_hyperparameters(
     meta_model: Any,
     dataset_meta_features: Union[np.ndarray, List[float], pd.Series],
@@ -328,56 +348,13 @@ def recommend_hyperparameters(
     seed: int = 42,
     reference_uncertainties: Optional[np.ndarray] = None,
 ) -> pd.DataFrame:
-    """End-to-end deterministic pipeline generating confidence-aware hyperparameter recommendations.
-
-    Pipeline:
-        dataset meta-features (22 X-only)
-                ↓
-        generate candidates (n_candidates, optionally from pruned space)
-                ↓
-        build 30-dimensional candidate matrix
-                ↓
-        meta-model predictions & tree dispersion uncertainty
-                ↓
-        relative confidence heuristic
-                ↓
-        confidence-aware acquisition scoring (mean + beta * unc)
-                ↓
-        top-N candidate selection
-
-    Parameters
-    ----------
-    meta_model : fitted ExtraTreesRegressor or MetaModel
-        Trained response-surface meta-learner.
-    dataset_meta_features : array-like of shape (22,)
-        Target dataset's canonical 22 X-only meta-features.
-    n_candidates : int, default=200
-        Total candidate configurations to sample and evaluate.
-    n_select : int, default=10
-        Number of top candidate configurations to recommend.
-    beta : float, default=0.1
-        Exploration weighting parameter.
-    search_space : dict, optional
-        Custom or pruned search space dictionary. Defaults to canonical HPO_SEARCH_SPACE.
-    seed : int, default=42
-        Sampling reproducibility seed.
-    reference_uncertainties : np.ndarray, optional
-        Reference uncertainty distribution for relative confidence scaling.
-
-    Returns
-    -------
-    pd.DataFrame
-        Top recommended candidate configurations with predicted metrics and acquisition scores.
-    """
-    # 1. Generate candidate configurations
+    """End-to-end deterministic pipeline generating confidence-aware hyperparameter recommendations."""
     candidate_configs = generate_candidate_configs(
         n_candidates=n_candidates,
         search_space=search_space,
         seed=seed,
     )
-
-    # 2. Build 30-dimensional candidate feature matrix
-    candidate_matrix = build_candidate_matrix(dataset_meta_features, candidate_configs)
+    candidate_matrix = build_candidate_matrix_for_model(meta_model, dataset_meta_features, candidate_configs)
 
     # 3. Score candidates with meta-model and estimate uncertainty
     scored_df = score_candidates(
